@@ -58,7 +58,7 @@ input_samples = samp.sample_set(2)
 input_samples.set_domain(np.array([[3.0, 6.0],
                                    [1.0, 5.0]]))
 
-num_samples = int(1E3)
+num_samples = int(1E4)
 '''
 Suggested changes for user:
 

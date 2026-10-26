@@ -17,7 +17,7 @@ The LUQ package must be installed to run this example.
 # sample for prediction set
 p_set = bsam.random_sample_set(rv=[['uniform', {'loc': .01, 'scale': 0.114}],
                               ['uniform', {'loc': .05, 'scale': 1.45}]],
-                               input_obj=2, num_samples=500)
+                               input_obj=2, num_samples=800)
 
 # sample for observation set
 o_set = bsam.random_sample_set(rv=[['beta', {'a': 2, 'b': 2, 'loc': .01, 'scale': 0.114}],
@@ -37,8 +37,8 @@ luq.setup()
 # Clean the data
 time_start_idx = 0
 time_end_idx = len(luq.times) - 1
-luq.clean_data(time_start_idx=time_start_idx, time_end_idx=time_end_idx,
-               num_clean_obs=20, tol=5.0e-2, min_knots=3, max_knots=12)
+luq.clean_data(tol=5.0e-2, min_knots=3, max_knots=12, 
+               filter_method = "splines", filtered_data_coordinates = times)
 
 # Cluster and classify the dynamics
 luq.dynamics(cluster_method='kmeans', kwargs={'n_clusters': 3, 'n_init': 10})
@@ -56,7 +56,7 @@ param_labels = [r'$a$', r'$b$']
 comp_init = compP.compare(disc1, disc2, set1_init=True, set2_init=True)
 print("Initial TV")
 for i in range(2):
-    print(comp_init.distance_marginal_quad(i=i, compare_factor=0.2, rtol=1.0e-3, maxiter=100))
+    print(comp_init.distance_marginal_quad(i=i, compare_factor=0.2,  epsrel=1.0e-3, limit=100))
 # Invert to multivariate Gaussian
 print("------------------------------------------------------")
 print("Multivariate Gaussian")
@@ -72,7 +72,7 @@ for i in range(2):
 comp_init = compP.compare(disc1, disc2, set1_init=False, set2_init=True)
 print("Updated TV")
 for i in range(2):
-    print(comp_init.distance_marginal_quad(i=i, compare_factor=0.2, rtol=1.0e-3, maxiter=100))
+    print(comp_init.distance_marginal_quad(i=i, compare_factor=0.2,  epsrel=1.0e-3, limit=100))
 
 # Invert to Gaussian Mixture Model
 print("------------------------------------------------------")
@@ -86,7 +86,7 @@ for i in range(2):
 comp_init = compP.compare(disc1, disc2, set1_init=False, set2_init=True)
 print("Updated TV")
 for i in range(2):
-    print(comp_init.distance_marginal_quad(i=i, compare_factor=0.2, rtol=1.0e-3, maxiter=100))
+    print(comp_init.distance_marginal_quad(i=i, compare_factor=0.2,  epsrel=1.0e-3, limit=100))
 
 print("------------------------------------------------------")
 print("Weighted Kernel Density Estimate")
@@ -100,7 +100,7 @@ for i in range(2):
 comp_init = compP.compare(disc1, disc2, set1_init=False, set2_init=True)
 print("Updated TV")
 for i in range(2):
-    print(comp_init.distance_marginal_quad(i=i, compare_factor=0.2, rtol=1.0e-3, maxiter=100))
+    print(comp_init.distance_marginal_quad(i=i, compare_factor=0.2,  epsrel=1.0e-3, limit=100))
 
 print("------------------------------------------------------")
 print("Beta distribution")
@@ -115,4 +115,4 @@ for i in range(2):
 comp_init = compP.compare(disc1, disc2, set1_init=False, set2_init=True)
 print("Updated TV")
 for i in range(2):
-    print(comp_init.distance_marginal_quad(i=i, compare_factor=0.2, rtol=1.0e-3, maxiter=100))
+    print(comp_init.distance_marginal_quad(i=i, compare_factor=0.2,  epsrel=1.0e-3, limit=100))
