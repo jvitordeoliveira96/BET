@@ -42,6 +42,42 @@ class Test_calculateR(unittest.TestCase):
         disc.get_input_sample_set().marginal_pdf(self.vals_marg, i=0)
         disc.get_input_sample_set().marginal_pdf_init(self.vals_marg, i=0)
 
+    def test_output_marginal_kdes(self):
+        """
+        Test ``bet.calculateP.calculateR.generate_output_marginal_kdes``
+        """
+        discretization, _ = random_kde(
+            dim=self.in_dim, out_dim=self.out_dim, level=2)
+        predict_kdes, obs_kdes, num_clusters = (
+            calculateR.generate_output_marginal_kdes(discretization))
+
+        self.assertEqual(len(predict_kdes), self.out_dim)
+        self.assertEqual(len(obs_kdes), self.out_dim)
+        self.assertEqual(num_clusters, 1)
+        for dimension in range(self.out_dim):
+            self.assertEqual(len(predict_kdes[dimension]), num_clusters)
+            self.assertEqual(len(obs_kdes[dimension]), num_clusters)
+            self.assertTrue(np.isfinite(predict_kdes[dimension][0](
+                discretization.get_output_sample_set().get_values()[0, dimension])))
+            self.assertTrue(np.isfinite(obs_kdes[dimension][0](
+                discretization.get_output_observed_set().get_values()[0, dimension])))
+
+    def test_output_joint_and_marginal_kdes(self):
+        """
+        Test requesting joint and 1D output KDEs.
+        """
+        discretization, _ = random_kde(dim=3, out_dim=3, level=2)
+        predict_kdes, obs_kdes, num_clusters = (
+            calculateR.generate_output_marginal_kdes(
+                discretization, QoI_spaces=[[0, 2], [1]]))
+
+        self.assertEqual(num_clusters, 1)
+        self.assertEqual(len(predict_kdes), 2)
+        self.assertEqual(predict_kdes[0][0].d, 2)
+        self.assertEqual(predict_kdes[1][0].d, 1)
+        self.assertEqual(obs_kdes[0][0].d, 2)
+        self.assertEqual(obs_kdes[1][0].d, 1)
+
     def test_rv(self):
         """
         Test ``bet.calculateP.calculateR.invert_to_random_variable``
@@ -156,8 +192,6 @@ class Test_rejection_sampling(unittest.TestCase):
 
         disc1.set_output_observed_set(disc2.get_output_sample_set())
         calculateR.invert_rejection_sampling(disc1)
-
-
 
 
 
