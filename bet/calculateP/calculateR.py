@@ -5,7 +5,7 @@ This module contains functions for the density-based approach that utilizes a ra
 to update an initial density on the parameter space.
 
 * :meth:`~bet.calculateP.calculateR.generate_output_kdes` generates joint KDEs on output sets.
-* :meth:`~bet.calculateP.calculateR.generate_output_marginal_kdes` generates marginal and joint KDEs on output sets.
+* :meth:`~bet.calculateP.calculateR.generate_output_marginal_kdes` generates marginal KDEs on output sets.
 * :meth:`~bet.calculateP.calculateR.invert_to_kde` solves SIP for weighted KDEs.
 * :meth:`~bet.calculateP.calculateR.invert_to_gmm` solves SIP for a Gaussian Mixture Model.
 * :meth:`~bet.calculateP.calculateR.invert_to_multivariate_gaussian` solves SIP for a multivariate Gaussian.
