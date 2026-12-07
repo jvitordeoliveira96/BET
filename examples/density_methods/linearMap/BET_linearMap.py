@@ -99,7 +99,7 @@ for i in range(3):
 
 print("------------------------------------------------------")
 
-invert_to = 'kde'  # 'multivariate_gaussian', 'expon', or 'beta'
+invert_to = 'idci_kde'  # 'multivariate_gaussian', 'expon', or 'beta'
 
 '''
 Suggested changes for user:
@@ -128,14 +128,18 @@ elif invert_to == 'expon':
     # Invert and fit Beta distribution
     print("Beta Distribution")
     calculateR.invert_to_random_variable(disc_predict, rv='expon')
+elif invert_to == 'idci_kde':
+    # Invert to weighted KDE using the IDCI method
+    print("Weighted Kernel Density Estimate using IDCI")
+    calculateR.invert_to_marginal_kde(disc_predict, use_idci=True)
 
-
-# Calculate Total Variation between updated marginals and data-generating marginals
 for i in range(3):
     plotP.plot_1d_marginal_densities(sets=(disc_predict.get_input_sample_set(),
                                            disc_obs.get_input_sample_set()), i=i,
                                      sets_label_initial=['Initial', 'Data-Generating'],
                                      sets_label=['Updated', ''])
+# Calculate Total Variation between updated marginals and data-generating marginals
+
 # Calculate updated total variation
 comp_init = compP.compare(disc_predict, disc_obs, set1_init=False, set2_init=True)
 print("Updated TV of Marginals")

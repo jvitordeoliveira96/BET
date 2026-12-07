@@ -56,7 +56,7 @@ def generate_output_kdes(discretization, bw_method=None):
                     predict_kdes.append(gaussian_kde(predict_set.get_cluster_maps()[i].T, bw_method=bw_method))
                 else:
                     predict_pointer = np.where(predict_set.get_region() == i)[0]
-                    weights = predict_set.get_weights_init()[predict_pointer]
+                    weights = predict_set.get_weights()[predict_pointer]
                     predict_kdes.append(gaussian_kde(predict_set.get_cluster_maps()[i].T, bw_method=bw_method,
                                                      weights=weights))
             else:
@@ -67,7 +67,7 @@ def generate_output_kdes(discretization, bw_method=None):
                 if predict_set.get_weights_init() is None:
                     predict_kdes.append(gaussian_kde(predict_set.get_values()[predict_pointer].T, bw_method=bw_method))
                 else:
-                    weights = predict_set.get_weights_init()[predict_pointer]
+                    weights = predict_set.get_weights()[predict_pointer]
                     predict_kdes.append(gaussian_kde(predict_set.get_values()[predict_pointer].T, bw_method=bw_method,
                                                      weights=weights))
             else:
@@ -149,13 +149,13 @@ def generate_output_marginal_kdes(discretization, bw_method=None, QoI_spaces=Non
                 weights = None
                 if is_prediction and sample_set.get_weights_init() is not None:
                     pointer = np.where(sample_set.get_region() == cluster)[0]
-                    weights = sample_set.get_weights_init()[pointer]
+                    weights = sample_set.get_weights()[pointer]
             else:
                 pointer = np.where(sample_set.get_region() == cluster)[0]
                 values = sample_set.get_values()[pointer]
                 weights = None
                 if is_prediction and sample_set.get_weights_init() is not None:
-                    weights = sample_set.get_weights_init()[pointer]
+                    weights = sample_set.get_weights()[pointer]
 
             for space_index, qoi_space in enumerate(QoI_spaces):
                 if len(values) > 1:
@@ -182,11 +182,14 @@ def invert(discretization, bw_method=None):
     """
     predict_kdes, obs_kdes, num_clusters = generate_output_kdes(discretization, bw_method)
     predict_set = discretization.get_output_sample_set()
+    
 
     rs = []
     r = []
     lam_ptr = []
     weights = np.zeros((discretization.get_output_sample_set().check_num(), ))
+    weights_init = np.ones((discretization.get_output_sample_set().check_num(), )) if discretization.get_input_sample_set().get_weights_init() is None else discretization.get_input_sample_set().get_weights()
+
     for i in range(num_clusters):
         predict_pointer = np.where(predict_set.get_region() == i)[0]
         # First compute the rejection ratio
@@ -205,6 +208,9 @@ def invert(discretization, bw_method=None):
         weights[predict_pointer] = r[i]
         lam_ptr.append(predict_pointer)
     discretization.get_input_sample_set().set_weights(weights)
+    discretization.get_output_sample_set().set_weights(weights)
+    discretization.get_input_sample_set().set_weights_init(weights_init)
+    discretization.get_output_sample_set().set_weights_init(weights_init)
     return rs, r, lam_ptr, num_clusters
 
 
@@ -254,7 +260,7 @@ def invert_to_joint_kde(discretization, bw_method=None):
     print('Diagnostic for clusters [sample average of ratios in each cluster]: ', rs)
     return joint_kdes, cluster_weights
 
-def invert_to_marginal_kde(discretization, bw_method=None):
+def invert_to_marginal_kde(discretization, bw_method=None, use_idci = False, QoI_spaces=None):
     """
     Solve the data consistent stochastic inverse problem, solving for a weighted kernel density estimate of the marginal distribution.
 
@@ -266,12 +272,18 @@ def invert_to_marginal_kde(discretization, bw_method=None):
 
     :return: marginal probabilities and cluster weights
     :rtype: list, `np.ndarray`
+
+    The predicted and observed output sample sets are also configured with
+    marginal KDEs, allowing their marginals to be evaluated with
+    :meth:`bet.sample.sample_set.marginal_pdf`.
     """
     from scipy.stats import gaussian_kde
 
     #predict_kdes, obs_kdes, num_clusters = generate_output_kdes(discretization, bw_method)
-
-    rs, r, lam_ptr, num_clusters = invert(discretization, bw_method)
+    if use_idci:
+        rs, r, lam_ptr, num_clusters = invert_idci(discretization, bw_method=bw_method, QoI_spaces=QoI_spaces)
+    else:
+        rs, r, lam_ptr, num_clusters = invert(discretization, bw_method)
 
     obs_set = discretization.get_output_observed_set()
 
@@ -294,6 +306,18 @@ def invert_to_marginal_kde(discretization, bw_method=None):
                 param_marginals[i].append(None)
     discretization.get_input_sample_set().set_prob_type("kde")
     discretization.get_input_sample_set().set_prob_parameters((param_marginals, cluster_weights))
+
+    predict_output_marginals, obs_output_marginals, _ = (
+        generate_output_marginal_kdes(discretization, bw_method))
+    predict_output_set = discretization.get_output_sample_set()
+    obs_output_set = discretization.get_output_observed_set()
+    predict_output_set.set_prob_type("kde")
+    predict_output_set.set_prob_parameters(
+        (predict_output_marginals, cluster_weights))
+    obs_output_set.set_prob_type("kde")
+    obs_output_set.set_prob_parameters(
+        (obs_output_marginals, cluster_weights))
+
     print('Diagnostic for clusters [sample average of ratios in each cluster]: ', rs)
     return param_marginals, cluster_weights
 
@@ -348,6 +372,8 @@ def invert_idci(discretization,
     rs = []
     r = []
     weights = np.zeros((discretization.get_output_sample_set().check_num(), ))
+    weights_init = np.ones((discretization.get_output_sample_set().check_num(), )) if discretization.get_input_sample_set().get_weights_init() is None else discretization.get_input_sample_set().get_weights()
+
     for i in range(num_clusters):
         predict_pointer = np.where(predict_set.get_region() == i)[0]
         if len(predict_pointer) > 0:
@@ -374,6 +400,9 @@ def invert_idci(discretization,
         lam_ptr.append(predict_pointer)
 
     discretization.get_input_sample_set().set_weights(weights)
+    discretization.get_output_sample_set().set_weights(weights)
+    discretization.get_input_sample_set().set_weights_init(weights_init)
+    discretization.get_output_sample_set().set_weights_init(weights_init)
     
     return rs, r, lam_ptr, num_clusters
     

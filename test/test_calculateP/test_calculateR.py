@@ -46,7 +46,7 @@ class Test_calculateR(unittest.TestCase):
         """
         Test ``bet.calculateP.calculateR.generate_output_marginal_kdes``
         """
-        discretization, _ = random_kde(
+        discretization, observed_discretization = random_kde(
             dim=self.in_dim, out_dim=self.out_dim, level=2)
         predict_kdes, obs_kdes, num_clusters = (
             calculateR.generate_output_marginal_kdes(discretization))
@@ -61,6 +61,19 @@ class Test_calculateR(unittest.TestCase):
                 discretization.get_output_sample_set().get_values()[0, dimension])))
             self.assertTrue(np.isfinite(obs_kdes[dimension][0](
                 discretization.get_output_observed_set().get_values()[0, dimension])))
+
+        predict_set = discretization.get_output_sample_set()
+        observed_set = observed_discretization.get_output_sample_set()
+        self.assertEqual(predict_set.get_prob_type(), "kde")
+        self.assertEqual(observed_set.get_prob_type(), "kde")
+        theta = np.linspace(
+            min(predict_set.get_values()[:, 0].min(),
+                observed_set.get_values()[:, 0].min()),
+            max(predict_set.get_values()[:, 0].max(),
+                observed_set.get_values()[:, 0].max()),
+            20)
+        self.assertTrue(np.all(np.isfinite(predict_set.marginal_pdf(theta, 0))))
+        self.assertTrue(np.all(np.isfinite(observed_set.marginal_pdf(theta, 0))))
 
     def test_output_joint_and_marginal_kdes(self):
         """
@@ -192,7 +205,6 @@ class Test_rejection_sampling(unittest.TestCase):
 
         disc1.set_output_observed_set(disc2.get_output_sample_set())
         calculateR.invert_rejection_sampling(disc1)
-
 
 
 

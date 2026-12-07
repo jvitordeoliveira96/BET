@@ -50,7 +50,7 @@ input_samples = samp.sample_set(3)
 # Set parameter domain
 input_samples.set_domain(np.repeat([[0.0, 1.0]], 3, axis=0))
 
-num_samples = int(1E3)
+num_samples = int(1E4)
 '''
 Suggested changes for user:
 
@@ -104,10 +104,12 @@ for i in range(3):
 print("------------------------------------------------------")
 
 predict_marginal_kdes, obs_marginal_kdes, num_clusters = calculateR.generate_output_marginal_kdes(disc_predict)
-
+weights = disc_predict.get_output_sample_set().get_weights()
 # Plot each output dimension's predicted and observed marginal densities.
 predict_values = disc_predict.get_output_sample_set().get_values()
 obs_values = disc_predict.get_output_observed_set().get_values()
+from scipy.stats import gaussian_kde
+
 for dimension, (predict_kdes, observed_kdes) in enumerate(
         zip(predict_marginal_kdes, obs_marginal_kdes)):
     values = np.concatenate((predict_values[:, dimension], obs_values[:, dimension]))
@@ -129,11 +131,90 @@ for dimension, (predict_kdes, observed_kdes) in enumerate(
     plt.ylabel("Density")
     plt.legend()
 plt.show()
+#rs, r, lam_ptr, num_clusters = calculateR.invert_idci(disc_predict)
+#print(r[0][0:10], rs)
+
+
+# Plot the inverted marginal density for each parameter dimension.
+param_marginals, cluster_weights = calculateR.invert_to_marginal_kde(disc_predict, use_idci=True)
+range_theta = np.linspace(0, 1, 100)
+
+parameter_values = input_samples.get_values()
+for dimension, marginal_kdes in enumerate(param_marginals):
+    x = np.linspace(np.min(parameter_values[:, dimension]),
+                    np.max(parameter_values[:, dimension]), 200)
+    plt.figure()
+    for cluster, marginal_kde in enumerate(marginal_kdes):
+        if marginal_kde is not None:
+            cluster_label = "" if len(marginal_kdes) == 1 else " (cluster {})".format(cluster)
+            plt.plot(x, marginal_kde(x),
+                     label="Parameter {}{}".format(dimension, cluster_label))
+            plt.plot(range_theta,disc_predict.get_input_sample_set().marginal_pdf(range_theta, dimension))
+    plt.xlabel("Parameter dimension {}".format(dimension))
+    plt.ylabel("Density")
+    plt.legend()
+plt.show()
+
+# param_marginals, cluster_weights = calculateR.invert_to_marginal_kde(disc_predict, use_idci=True)
+# print(disc_predict.get_output_sample_set().get_weights())
+# print(disc_predict.get_output_sample_set().get_weights_init())
 
 #print(disc_predict.get_output_sample_set().get_values())
 
 #rs, r, lam_ptr, num_clusters = calculateR.invert_idci(disc_predict)
 #print(r[0][0:10], rs)
-rs, r, lam_ptr, num_clusters = calculateR.invert(disc_predict)
-print(r[0][0:10], rs)
+# calculateR.invert_to_marginal_kde(disc_predict, use_idci=True)
+# print(disc_predict.get_output_sample_set().get_weights())
+# print(disc_predict.get_output_sample_set().get_weights_init())
 
+
+
+predict_marginal_kdes, obs_marginal_kdes, num_clusters = calculateR.generate_output_marginal_kdes(disc_predict)
+weights = disc_predict.get_output_sample_set().get_weights()
+# Plot each output dimension's predicted and observed marginal densities.
+predict_values = disc_predict.get_output_sample_set().get_values()
+obs_values = disc_predict.get_output_observed_set().get_values()
+from scipy.stats import gaussian_kde
+
+for dimension, (predict_kdes, observed_kdes) in enumerate(
+        zip(predict_marginal_kdes, obs_marginal_kdes)):
+    values = np.concatenate((predict_values[:, dimension], obs_values[:, dimension]))
+    x = np.linspace(np.min(values), np.max(values), 200)
+    plt.figure()
+    plt.hist(predict_values[:, dimension], bins=20, range=(x[0], x[-1]),
+             density=True, alpha=0.25, color="tab:blue", label="Predicted histogram")
+    plt.hist(obs_values[:, dimension], bins=20, range=(x[0], x[-1]),
+             density=True, alpha=0.25, color="tab:orange", label="Observed histogram")
+    for cluster, (predict_kde, observed_kde) in enumerate(zip(predict_kdes, observed_kdes)):
+        cluster_label = "" if num_clusters == 1 else " (cluster {})".format(cluster)
+        if predict_kde is not None:
+            plt.plot(x, predict_kde(x), color="tab:blue",
+                     label="Predicted{}".format(cluster_label))
+            plt.plot(x, disc_predict.get_output_sample_set().marginal_pdf(x, dimension), color="tab:green",
+                     label="Predicted (marginal pdf)")
+        if observed_kde is not None:
+            plt.plot(x, observed_kde(x), color="tab:orange",
+                     label="Observed{}".format(cluster_label))
+            plt.plot(x, disc_predict.get_output_observed_set().marginal_pdf(x, dimension), color="tab:red",
+                     label="Observed (marginal pdf)")
+    plt.xlabel("Output dimension {}".format(dimension))
+    plt.ylabel("Density")
+    plt.legend()
+plt.show()
+
+
+# Plot the inverted marginal density for each parameter dimension.
+parameter_values = input_samples.get_values()
+for dimension, marginal_kdes in enumerate(param_marginals):
+    x = np.linspace(np.min(parameter_values[:, dimension]),
+                    np.max(parameter_values[:, dimension]), 200)
+    plt.figure()
+    for cluster, marginal_kde in enumerate(marginal_kdes):
+        if marginal_kde is not None:
+            cluster_label = "" if len(marginal_kdes) == 1 else " (cluster {})".format(cluster)
+            plt.plot(x, marginal_kde(x),
+                     label="Parameter {}{}".format(dimension, cluster_label))
+    plt.xlabel("Parameter dimension {}".format(dimension))
+    plt.ylabel("Density")
+    plt.legend()
+plt.show()
