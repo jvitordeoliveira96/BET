@@ -105,18 +105,14 @@ invert_to = 'idci_kde'  # 'multivariate_gaussian', 'expon', or 'beta'
 Suggested changes for user:
 
 Try changing the type of probability measure to invert to from
-'kde': Gaussian kernel density estimate (generally the best and most robust choice)
 'multivariate_gaussian': fit a multivariate Gaussian distribution
 'beta': fit a beta distribution
 'expon': fit an exponential distribution (useful if beta_a or beta_b <= 1)
+'idci_kde': iDCI weighted marginal kernel density estimate
 
 '''
 
-if invert_to == 'kde':
-    # Invert to weighted KDE
-    print("Weighted Kernel Density Estimate")
-    calculateR.invert_to_kde(disc_predict)
-elif invert_to == 'multivariate_gaussian':
+if invert_to == 'multivariate_gaussian':
     # Invert to multivariate Gaussian
     print("Multivariate Gaussian")
     calculateR.invert_to_gmm(disc_predict)
@@ -129,8 +125,8 @@ elif invert_to == 'expon':
     print("Beta Distribution")
     calculateR.invert_to_random_variable(disc_predict, rv='expon')
 elif invert_to == 'idci_kde':
-    # Invert to weighted KDE using the IDCI method
-    print("Weighted Kernel Density Estimate using IDCI")
+    # Invert to weighted KDE using iDCI
+    print("Weighted Kernel Density Estimate using iDCI")
     calculateR.invert_to_marginal_kde(disc_predict, use_idci=True)
 
 predict_input_set = disc_predict.get_input_sample_set()

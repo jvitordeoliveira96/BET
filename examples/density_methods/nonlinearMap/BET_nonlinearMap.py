@@ -37,7 +37,7 @@ This can be compared to the data-generating distribution through plots and a var
 """
 
 import numpy as np
-import bet.postProcess.plotP as plotP
+import matplotlib.pyplot as plt
 import bet.calculateP.calculateR as calculateR
 import bet.sample as samp
 import bet.sampling.basicSampling as bsam
@@ -115,24 +115,20 @@ for i in range(2):
 
 print("------------------------------------------------------")
 
-invert_to = 'kde'  # 'multivariate_gaussian', 'expon', 'beta'
+invert_to = 'idci_kde'  # 'multivariate_gaussian', 'expon', or 'beta'
 
 '''
 Suggested changes for user:
 
-Try changing the type of probability measure to invert to from
-'kde': Gaussian kernel density estimate (generally the best and most robust choice)
+Try changing the type of probability measure to invert to:
+'idci_kde': iDCI weighted marginal kernel density estimate
 'multivariate_gaussian': fit a multivariate Gaussian distribution
 'beta': fit a beta distribution
 'expon': fit an exponential distribution (useful if beta_a or beta_b <= 1)
 
 '''
 
-if invert_to == 'kde':
-    # Invert to weighted KDE
-    print("Weighted Kernel Density Estimate")
-    calculateR.invert_to_kde(disc_predict)
-elif invert_to == 'multivariate_gaussian':
+if invert_to == 'multivariate_gaussian':
     # Invert to multivariate Gaussian
     print("Multivariate Gaussian")
     calculateR.invert_to_multivariate_gaussian(disc_predict)
@@ -144,17 +140,78 @@ elif invert_to == 'expon':
     # Invert and fit Beta distribution
     print("Beta Distribution")
     calculateR.invert_to_random_variable(disc_predict, rv='expon')
+elif invert_to == 'idci_kde':
+    print("iDCI Weighted Marginal Kernel Density Estimate")
+    calculateR.invert_to_marginal_kde(disc_predict, use_idci=True)
 else:
     raise RuntimeError("Not an acceptable type of Inversion.")
 
 
 # Calculate Total Variation between updated marginals and data-generating marginals
+predict_input_set = disc_predict.get_input_sample_set()
+observed_input_set = disc_obs.get_input_sample_set()
+all_parameter_values = np.vstack((predict_input_set.get_values(),
+                                  observed_input_set.get_values()))
+theta_min = np.min(all_parameter_values, axis=0)
+theta_max = np.max(all_parameter_values, axis=0)
+
 for i in range(2):
-    plotP.plot_1d_marginal_densities(sets=(disc_predict.get_input_sample_set(),
-                                           disc_obs.get_input_sample_set()),
-                                     i=i,
-                                     sets_label_initial=['Initial', 'Data-Generating'],
-                                     sets_label=['Updated', ''])
+    padding = 0.1 * (theta_max[i] - theta_min[i])
+    range_theta = np.linspace(theta_min[i] - padding,
+                              theta_max[i] + padding, 200)
+    plt.figure()
+    if predict_input_set.get_prob_type_init() is not None:
+        plt.plot(range_theta,
+                 predict_input_set.marginal_pdf_init(range_theta, i),
+                 label='Initial')
+    if predict_input_set.get_prob_type() is not None:
+        plt.plot(range_theta, predict_input_set.marginal_pdf(range_theta, i),
+                 label='Updated', linestyle='--')
+    if observed_input_set.get_prob_type_init() is not None:
+        plt.plot(range_theta,
+                 observed_input_set.marginal_pdf_init(range_theta, i),
+                 label='Data-Generating')
+    plt.xlabel('Parameter dimension {}'.format(i))
+    plt.ylabel('Density')
+    plt.legend()
+    plt.show()
+
+predict_output_set = disc_predict.get_output_sample_set()
+observed_output_set = disc_obs.get_output_sample_set()
+predict_output_marginals, observed_output_marginals, num_clusters = (
+    calculateR.generate_output_marginal_kdes(disc_predict))
+observed_regions = observed_output_set.get_region()
+output_cluster_weights = np.array([
+    np.count_nonzero(observed_regions == cluster) / observed_output_set.check_num()
+    for cluster in range(num_clusters)
+])
+predict_output_set.set_prob_type('kde')
+predict_output_set.set_prob_parameters(
+    (predict_output_marginals, output_cluster_weights))
+observed_output_set.set_prob_type('kde')
+observed_output_set.set_prob_parameters(
+    (observed_output_marginals, output_cluster_weights))
+
+all_output_values = np.vstack((predict_output_set.get_values(),
+                               observed_output_set.get_values()))
+output_min = np.min(all_output_values, axis=0) - 0.1
+output_max = np.max(all_output_values, axis=0) + 0.1
+for dimension in range(predict_output_set.get_dim()):
+    padding = 0.05 * (output_max[dimension] - output_min[dimension])
+    range_qoi = np.linspace(output_min[dimension] - padding,
+                            output_max[dimension] + padding, 200)
+    plt.figure()
+    plt.plot(range_qoi,
+             predict_output_set.marginal_pdf(range_qoi, dimension),
+             label='Predicted')
+    plt.plot(range_qoi,
+             observed_output_set.marginal_pdf(range_qoi, dimension),
+             label='Observed', linestyle='--')
+    plt.xlabel('Output dimension {}'.format(dimension))
+    plt.ylabel('Density')
+    plt.legend()
+    plt.show()
+
 # Calculate updated total variation
 comp_init = compP.compare(disc_predict, disc_obs, set1_init=False, set2_init=True)
 print("Updated TV of Marginals")

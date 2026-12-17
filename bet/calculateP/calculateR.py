@@ -367,6 +367,8 @@ def invert_idci(discretization,
                                                                QoI_spaces=QoI_spaces)
 
     predict_set = discretization.get_output_sample_set()
+    predict_values = predict_set.get_values()
+    predict_maps = predict_set.get_cluster_maps()
 
     lam_ptr = []
     rs = []
@@ -378,8 +380,19 @@ def invert_idci(discretization,
         predict_pointer = np.where(predict_set.get_region() == i)[0]
         if len(predict_pointer) > 0:
             cluster_obs_kdes = [kdes[i] for kdes in obs_kdes]
+            if predict_maps is None:
+                cluster_predict_values = predict_values[predict_pointer]
+            else:
+                cluster_predict_values = predict_maps[i]
+                if len(cluster_predict_values) != len(predict_pointer):
+                    raise ValueError(
+                        "Predicted cluster map {} has {} samples, but its "
+                        "region contains {} samples."
+                        .format(i, len(cluster_predict_values),
+                                len(predict_pointer))
+                    )
             ratio_history, epoch_count, qoi_count, _ = _iterative_dci(
-                predict_set.get_values()[predict_pointer],
+                cluster_predict_values,
                 cluster_obs_kdes,
                 num_epochs=num_epochs,
                 r_init=r_init,
