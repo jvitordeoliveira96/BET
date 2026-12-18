@@ -129,6 +129,68 @@ class TestGaussianCopulaTransform(unittest.TestCase):
         self.assertFalse(np.allclose(corrected, dci_weights / dci_weights.mean()))
 
 
+class TestGenerateOutputMarginalKDEs(unittest.TestCase):
+    def test_reuses_default_observed_marginals(self):
+        rng = np.random.default_rng(625)
+        num_samples = 100
+        input_set = sample_set(1)
+        input_set.set_values(rng.random((num_samples, 1)))
+
+        predict_set = sample_set(2)
+        predict_set.set_values(rng.normal(size=(num_samples, 2)))
+        predict_set.set_region(np.zeros(num_samples, dtype=int))
+        observed_set = sample_set(2)
+        observed_set.set_values(rng.normal(size=(num_samples, 2)))
+        observed_set.set_region(np.zeros(num_samples, dtype=int))
+        discretization_obj = discretization(
+            input_sample_set=input_set,
+            output_sample_set=predict_set,
+            output_observed_set=observed_set,
+        )
+
+        _, first_observed_marginals, _ = (
+            calculateR.generate_output_marginal_kdes(discretization_obj)
+        )
+        self.assertEqual(observed_set.get_prob_type(), "kde")
+
+        _, second_observed_marginals, _ = (
+            calculateR.generate_output_marginal_kdes(discretization_obj)
+        )
+        for dimension in range(2):
+            self.assertIs(
+                second_observed_marginals[dimension][0],
+                first_observed_marginals[dimension][0],
+            )
+
+    def test_custom_qoi_spaces_do_not_reuse_default_cache(self):
+        rng = np.random.default_rng(927)
+        num_samples = 100
+        input_set = sample_set(1)
+        input_set.set_values(rng.random((num_samples, 1)))
+
+        predict_set = sample_set(3)
+        predict_set.set_values(rng.normal(size=(num_samples, 3)))
+        predict_set.set_region(np.zeros(num_samples, dtype=int))
+        observed_set = sample_set(3)
+        observed_set.set_values(rng.normal(size=(num_samples, 3)))
+        observed_set.set_region(np.zeros(num_samples, dtype=int))
+        discretization_obj = discretization(
+            input_sample_set=input_set,
+            output_sample_set=predict_set,
+            output_observed_set=observed_set,
+        )
+        _, default_marginals, _ = calculateR.generate_output_marginal_kdes(
+            discretization_obj
+        )
+
+        _, joint_marginals, _ = calculateR.generate_output_marginal_kdes(
+            discretization_obj, QoI_spaces=[[0, 1], [2]]
+        )
+
+        self.assertEqual(default_marginals[0][0].d, 1)
+        self.assertEqual(joint_marginals[0][0].d, 2)
+
+
 class TestIDCIInitialization(unittest.TestCase):
     def test_invert_idci_reuses_existing_weights_by_cluster(self):
         rng = np.random.default_rng(128)

@@ -270,6 +270,7 @@ def generate_output_marginal_kdes(discretization, bw_method=None, QoI_spaces=Non
     discretization.local_to_global()
     predict_set = discretization.get_output_sample_set()
     obs_set = discretization.get_output_observed_set()
+    use_default_qoi_spaces = QoI_spaces is None or len(QoI_spaces) == 0
 
     if predict_set.get_region() is None or obs_set.get_region() is None:
         if predict_set.get_region() is None:
@@ -282,7 +283,7 @@ def generate_output_marginal_kdes(discretization, bw_method=None, QoI_spaces=Non
     else:
         num_clusters = len(predict_set.get_cluster_maps())
 
-    if not QoI_spaces:
+    if use_default_qoi_spaces:
         QoI_spaces = [[dimension] for dimension in range(predict_set.get_dim())]
     for qoi_space in QoI_spaces:
         if not qoi_space:
@@ -294,12 +295,31 @@ def generate_output_marginal_kdes(discretization, bw_method=None, QoI_spaces=Non
             raise ValueError("QoI space dimensions must be valid for both output sample sets.")
 
     predict_marginal_kdes = [[] for _ in QoI_spaces]
-    obs_marginal_kdes = [[] for _ in QoI_spaces]
+    cached_observed_marginals = None
+    if use_default_qoi_spaces and bw_method is None:
+        if obs_set.get_prob_type() == "kde":
+            prob_parameters = obs_set.get_prob_parameters()
+            if (isinstance(prob_parameters, (tuple, list))
+                    and len(prob_parameters) == 2):
+                candidate = prob_parameters[0]
+                if (isinstance(candidate, (tuple, list))
+                        and len(candidate) == len(QoI_spaces)
+                        and all(isinstance(marginal, (tuple, list))
+                                and len(marginal) == num_clusters
+                                for marginal in candidate)):
+                    cached_observed_marginals = candidate
+
+    obs_marginal_kdes = (
+        [list(marginal) for marginal in cached_observed_marginals]
+        if cached_observed_marginals is not None
+        else [[] for _ in QoI_spaces]
+    )
 
     for cluster in range(num_clusters):
-        for sample_set, marginal_kdes, is_prediction in (
-                (predict_set, predict_marginal_kdes, True),
-                (obs_set, obs_marginal_kdes, False)):
+        sample_sets = [(predict_set, predict_marginal_kdes, True)]
+        if cached_observed_marginals is None:
+            sample_sets.append((obs_set, obs_marginal_kdes, False))
+        for sample_set, marginal_kdes, is_prediction in sample_sets:
             cluster_maps = sample_set.get_cluster_maps()
             if cluster_maps is not None:
                 if len(cluster_maps) <= 1:
@@ -324,6 +344,17 @@ def generate_output_marginal_kdes(discretization, bw_method=None, QoI_spaces=Non
                         values[:, qoi_space].T, bw_method=bw_method, weights=weights))
                 else:
                     marginal_kdes[space_index].append(None)
+
+    if use_default_qoi_spaces and bw_method is None and cached_observed_marginals is None:
+        num_observed = obs_set.check_num()
+        observed_cluster_weights = [
+            np.count_nonzero(obs_set.get_region() == cluster) / num_observed
+            for cluster in range(num_clusters)
+        ]
+        obs_set.set_prob_type("kde")
+        obs_set.set_prob_parameters(
+            (obs_marginal_kdes, observed_cluster_weights)
+        )
 
     return predict_marginal_kdes, obs_marginal_kdes, num_clusters
 

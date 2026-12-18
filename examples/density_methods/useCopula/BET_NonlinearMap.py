@@ -36,6 +36,9 @@ import bet.sampling.basicSampling as bsam
 import bet.postProcess.compareP as compP
 from myModel import my_model
 
+# Setting seed for reproducibility.
+np.random.seed(36)
+
 # Define the sampler that will be used to create the discretization object.
 sampler = bsam.sampler(my_model)
 
@@ -44,7 +47,7 @@ input_samples = samp.sample_set(2)
 input_samples.set_domain(np.array([[3.0, 6.0],
                                    [1.0, 5.0]]))
 
-num_samples = int(1E4)
+num_samples = int(5E3)
 
 # Generate prediction samples and create the prediction discretization.
 input_samples = sampler.random_sample_set(
@@ -78,7 +81,7 @@ for i in range(2):
         i=i, compare_factor=0.2, epsrel=1.0e-3, limit=100))
 
 print("------------------------------------------------------")
-print("iDCI inversion followed by Gaussian copula correction")
+print("iDCI inversion followed by Gaussian copula transform")
 calculateR.invert_to_marginal_kde(disc_predict, use_idci=True)
 calculateR.gaussian_copula_transform(disc_predict)
 calculateR.invert_to_marginal_kde(disc_predict, use_idci=True)
