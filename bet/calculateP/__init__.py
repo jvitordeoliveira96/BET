@@ -9,4 +9,5 @@ probability measure :math:`P_{\Lambda}`.
 * :mod:`~bet.calculateP.calculateR` provides methods for density-based approach.
 * :mod:`~bet.calculateP.calculateError` provides methods for approximating numerical and sampling errors.
 """
-__all__ = ['calculateP', 'simpleFunP', 'calculateError', 'calculateR']
+__all__ = ['calculateP', 'simpleFunP', 'calculateError', 'calculateR',
+           'copulaP']

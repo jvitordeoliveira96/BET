@@ -11,6 +11,7 @@ to update an initial density on the parameter space.
 * :meth:`~bet.calculateP.calculateR.invert_to_multivariate_gaussian` solves SIP for a multivariate Gaussian.
 * :meth:`~bet.calculateP.calculateR.invert_to_random_variable` solves SIP for random variables.
 * :meth:`~bet.calculateP.calculateR.invert_rejection_sampling` solves SIP with rejection sampling.
+* :meth:`~bet.calculateP.calculateR.gaussian_copula_transform` applies a Gaussian copula correction to sample weights.
 
 """
 import bet.sample
@@ -18,6 +19,166 @@ import numpy as np
 import logging
 from tqdm import tqdm
 
+from bet.calculateP.copulaP import GaussianCopula, density_cdf
+
+
+def gaussian_copula_transform(discretization, rs_dci=None, support=(-3, 3),
+                              n_grid=512, bw_method=None):
+    """
+    Correct iDCI sample weights using observed and predicted Gaussian copulas.
+
+    The observed marginal KDEs transform each output dimension to uniform
+    scores. A separate Gaussian copula is fitted to observations and to the
+    predictions weighted by their current iDCI weights. The likelihood ratio
+    of these copulas is applied to the iDCI weights, normalized to mean one,
+    and stored on both input and predicted-output sample sets.
+
+    Args:
+        discretization: Discretization containing predicted and observed
+            output samples.
+        rs_dci: Existing iDCI weights, one per predicted sample. If omitted,
+            weights are read from the predicted output or input sample set.
+        support: Finite support used when converting observed marginal KDEs
+            to CDF values.
+        n_grid: Number of grid points used by :func:`density_cdf`.
+        bw_method: Optional KDE bandwidth method.
+
+    Returns:
+        Corrected weights, normalized to have mean one.
+    """
+    predict_set = discretization.get_output_sample_set()
+    observed_set = discretization.get_output_observed_set()
+    if observed_set is None:
+        raise ValueError("An observed output sample set is required.")
+
+    if rs_dci is None:
+        rs_dci = predict_set.get_weights()
+    if rs_dci is None:
+        rs_dci = discretization.get_input_sample_set().get_weights()
+    if rs_dci is None:
+        raise ValueError("Existing iDCI weights must be supplied or stored.")
+
+    rs_dci = np.asarray(rs_dci, dtype=float)
+    num_predict = predict_set.check_num()
+    if rs_dci.shape != (num_predict,):
+        raise ValueError("rs_dci must contain one weight per predicted sample.")
+    if (not np.all(np.isfinite(rs_dci)) or np.any(rs_dci < 0.0)
+            or not np.any(rs_dci > 0.0)):
+        raise ValueError("rs_dci must be finite, non-negative, and nonzero.")
+
+    _, observed_marginal_kdes, num_clusters = (
+        generate_output_marginal_kdes(discretization, bw_method=bw_method)
+    )
+    predict_regions = predict_set.get_region()
+    observed_regions = observed_set.get_region()
+    predict_values = predict_set.get_values()
+    observed_values = observed_set.get_values()
+    predict_maps = predict_set.get_cluster_maps()
+    observed_maps = observed_set.get_cluster_maps()
+    log_corrected_weights = np.full(num_predict, -np.inf)
+
+    for cluster in range(num_clusters):
+        predict_pointer = np.flatnonzero(predict_regions == cluster)
+        if predict_pointer.size == 0:
+            continue
+        observed_pointer = np.flatnonzero(observed_regions == cluster)
+        if observed_pointer.size == 0:
+            raise ValueError(
+                "No observed output samples are available for cluster {}."
+                .format(cluster)
+            )
+
+        if predict_maps is None:
+            cluster_predict_values = predict_values[predict_pointer]
+        else:
+            cluster_predict_values = predict_maps[cluster]
+        if observed_maps is None:
+            cluster_observed_values = observed_values[observed_pointer]
+        else:
+            cluster_observed_values = observed_maps[cluster]
+
+        if cluster_predict_values is None or cluster_observed_values is None:
+            raise ValueError(
+                "Output values are unavailable for cluster {}.".format(cluster)
+            )
+        cluster_predict_values = np.asarray(cluster_predict_values, dtype=float)
+        cluster_observed_values = np.asarray(cluster_observed_values, dtype=float)
+        cluster_weights = rs_dci[predict_pointer]
+        if not np.any(cluster_weights > 0.0):
+            continue
+
+        if cluster_predict_values.ndim != 2 or cluster_observed_values.ndim != 2:
+            raise ValueError("Predicted and observed output values must be 2D arrays.")
+        if cluster_predict_values.shape[0] != predict_pointer.size:
+            raise ValueError(
+                "Predicted values for cluster {} do not match its region."
+                .format(cluster)
+            )
+        if cluster_observed_values.shape[0] != observed_pointer.size:
+            raise ValueError(
+                "Observed values for cluster {} do not match its region."
+                .format(cluster)
+            )
+
+        output_dim = cluster_predict_values.shape[1]
+        if output_dim < 2:
+            raise ValueError(
+                "Gaussian copula correction requires at least two output dimensions."
+            )
+        if cluster_observed_values.shape[1] != output_dim:
+            raise ValueError(
+                "Predicted and observed outputs must have matching dimensions."
+            )
+
+        for dimension in range(output_dim):
+            if observed_marginal_kdes[dimension][cluster] is None:
+                raise ValueError(
+                    "Observed KDE is unavailable for cluster {}, dimension {}."
+                    .format(cluster, dimension)
+                )
+        u_observed = np.column_stack([
+            density_cdf(observed_marginal_kdes[dimension][cluster],
+                        cluster_observed_values[:, dimension],
+                        support=support, n_grid=n_grid)
+            for dimension in range(output_dim)
+        ])
+        u_predict = np.column_stack([
+            density_cdf(observed_marginal_kdes[dimension][cluster],
+                        cluster_predict_values[:, dimension],
+                        support=support, n_grid=n_grid)
+            for dimension in range(output_dim)
+        ])
+
+        gaussian_copula_observed = GaussianCopula().fit(u_observed)
+        gaussian_copula_predict = GaussianCopula().fit(
+            u_predict, weights=cluster_weights
+        )
+        log_ratio = (
+            gaussian_copula_observed.log_density(u_predict)
+            - gaussian_copula_predict.log_density(u_predict)
+        )
+        with np.errstate(divide="ignore", invalid="ignore"):
+            log_weights = np.log(cluster_weights) + log_ratio
+        log_corrected_weights[predict_pointer] = np.where(
+            np.isfinite(log_weights), log_weights, -np.inf
+        )
+
+    finite_weights = np.isfinite(log_corrected_weights)
+    if not np.any(finite_weights):
+        raise ValueError("Copula correction produced no finite positive weights.")
+    shifted_weights = np.zeros(num_predict)
+    shifted_weights[finite_weights] = np.exp(
+        log_corrected_weights[finite_weights]
+        - np.max(log_corrected_weights[finite_weights])
+    )
+    mean_weight = np.mean(shifted_weights)
+    if not np.isfinite(mean_weight) or mean_weight <= 0.0:
+        raise ValueError("Copula correction produced zero total weight.")
+    corrected_weights = shifted_weights / mean_weight
+
+    discretization.get_input_sample_set().set_weights(corrected_weights)
+    predict_set.set_weights(corrected_weights)
+    return corrected_weights
 
 
 def generate_output_kdes(discretization, bw_method=None):
@@ -276,6 +437,10 @@ def invert_to_marginal_kde(discretization, bw_method=None, use_idci = False, QoI
     The predicted and observed output sample sets are also configured with
     marginal KDEs, allowing their marginals to be evaluated with
     :meth:`bet.sample.sample_set.marginal_pdf`.
+
+    With ``use_idci=True``, existing sample weights are reused to initialize
+    subsequent inversions. To explicitly restart iDCI from uniform ratios,
+    call :func:`invert_idci` with ``r_init=1``.
     """
     from scipy.stats import gaussian_kde
 
@@ -326,7 +491,7 @@ def invert_idci(discretization,
                 bw_method=None, 
                 QoI_spaces=None, 
                 num_epochs=1,
-                r_init=1,
+                r_init=None,
                 pred_tol=1e-12,
                 ratio_tol=0.1,
                 KL_tol=1e-7,
@@ -340,8 +505,11 @@ def invert_idci(discretization,
      :param QoI_spaces: list of QoI spaces to use for inversion. If empty, all QoI spaces 1D marginals will be used.
     :param num_epochs: maximum number of iterative updates to perform.
     :type num_epochs: int
-    :param r_init: initial value for the sample-wise likelihood ratios.
-    :type r_init: float
+    :param r_init: initial value for the sample-wise likelihood ratios. If
+        omitted, existing predicted-output weights are reused, falling back to
+        input weights or uniform weights when no current weights are available.
+        Pass ``1`` explicitly to start from uniform ratios.
+    :type r_init: float or :class:`numpy.ndarray`
     :param pred_tol: tolerance for convergence of the predicted marginal probabilities.
     :type pred_tol: float
     :param ratio_tol: tolerance for convergence of the likelihood ratios.
@@ -369,12 +537,29 @@ def invert_idci(discretization,
     predict_set = discretization.get_output_sample_set()
     predict_values = predict_set.get_values()
     predict_maps = predict_set.get_cluster_maps()
+    input_set = discretization.get_input_sample_set()
+
+    if r_init is None:
+        r_init = predict_set.get_weights()
+        if r_init is None:
+            r_init = input_set.get_weights()
+    if r_init is not None and np.ndim(r_init) > 0:
+        r_init = np.asarray(r_init, dtype=float)
+        if r_init.shape != (predict_set.check_num(),):
+            raise ValueError(
+                "r_init must be a scalar or contain one weight per predicted sample."
+            )
+        if (not np.all(np.isfinite(r_init)) or np.any(r_init < 0.0)
+                or not np.any(r_init > 0.0)):
+            raise ValueError("r_init weights must be finite, non-negative, and nonzero.")
 
     lam_ptr = []
     rs = []
     r = []
     weights = np.zeros((discretization.get_output_sample_set().check_num(), ))
-    weights_init = np.ones((discretization.get_output_sample_set().check_num(), )) if discretization.get_input_sample_set().get_weights_init() is None else discretization.get_input_sample_set().get_weights()
+    weights_init = input_set.get_weights_init()
+    if weights_init is None:
+        weights_init = np.ones((predict_set.check_num(),))
 
     for i in range(num_clusters):
         predict_pointer = np.where(predict_set.get_region() == i)[0]
@@ -391,11 +576,20 @@ def invert_idci(discretization,
                         .format(i, len(cluster_predict_values),
                                 len(predict_pointer))
                     )
+            if r_init is None or np.ndim(r_init) == 0:
+                cluster_r_init = 1 if r_init is None else r_init
+            else:
+                cluster_r_init = r_init[predict_pointer].copy()
+                if not np.any(cluster_r_init > 0.0):
+                    raise ValueError(
+                        "r_init weights for cluster {} must have positive sum."
+                        .format(i)
+                    )
             ratio_history, epoch_count, qoi_count, _ = _iterative_dci(
                 cluster_predict_values,
                 cluster_obs_kdes,
                 num_epochs=num_epochs,
-                r_init=r_init,
+                r_init=cluster_r_init,
                 pred_tol=pred_tol,
                 ratio_tol=ratio_tol,
                 KL_tol=KL_tol,
