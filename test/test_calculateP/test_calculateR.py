@@ -46,7 +46,7 @@ class Test_calculateR(unittest.TestCase):
         """
         Test ``bet.calculateP.calculateR.generate_output_marginal_kdes``
         """
-        discretization, _ = random_kde(
+        discretization, observed_discretization = random_kde(
             dim=self.in_dim, out_dim=self.out_dim, level=2)
         predict_kdes, obs_kdes, num_clusters = (
             calculateR.generate_output_marginal_kdes(discretization))
@@ -61,6 +61,19 @@ class Test_calculateR(unittest.TestCase):
                 discretization.get_output_sample_set().get_values()[0, dimension])))
             self.assertTrue(np.isfinite(obs_kdes[dimension][0](
                 discretization.get_output_observed_set().get_values()[0, dimension])))
+
+        predict_set = discretization.get_output_sample_set()
+        observed_set = observed_discretization.get_output_sample_set()
+        self.assertEqual(predict_set.get_prob_type(), "kde")
+        self.assertEqual(observed_set.get_prob_type(), "kde")
+        theta = np.linspace(
+            min(predict_set.get_values()[:, 0].min(),
+                observed_set.get_values()[:, 0].min()),
+            max(predict_set.get_values()[:, 0].max(),
+                observed_set.get_values()[:, 0].max()),
+            20)
+        self.assertTrue(np.all(np.isfinite(predict_set.marginal_pdf(theta, 0))))
+        self.assertTrue(np.all(np.isfinite(observed_set.marginal_pdf(theta, 0))))
 
     def test_output_joint_and_marginal_kdes(self):
         """
@@ -77,6 +90,43 @@ class Test_calculateR(unittest.TestCase):
         self.assertEqual(predict_kdes[1][0].d, 1)
         self.assertEqual(obs_kdes[0][0].d, 2)
         self.assertEqual(obs_kdes[1][0].d, 1)
+
+    def test_invert_idci_with_cluster_maps(self):
+        """
+        Test iDCI with output sample sets represented by cluster maps.
+        """
+        samples_per_cluster = 40
+        num_clusters = 2
+        num_samples = samples_per_cluster * num_clusters
+
+        input_set = sample_set(1)
+        input_set.set_values(np.linspace(0.0, 1.0, num_samples))
+
+        regions = np.repeat(np.arange(num_clusters), samples_per_cluster)
+        cluster_maps = [
+            np.linspace(-2.0, -0.5, samples_per_cluster).reshape(-1, 1),
+            np.linspace(0.5, 2.0, samples_per_cluster).reshape(-1, 1),
+        ]
+
+        predict_set = sample_set(1)
+        predict_set.set_region(regions)
+        predict_set.set_cluster_maps(cluster_maps)
+
+        observed_set = sample_set(1)
+        observed_set.set_region(regions.copy())
+        observed_set.set_cluster_maps([values.copy() for values in cluster_maps])
+
+        discretization = disc(
+            input_sample_set=input_set,
+            output_sample_set=predict_set,
+            output_observed_set=observed_set,
+        )
+        calculateR.invert_to_marginal_kde(discretization, use_idci=True)
+
+        self.assertEqual(input_set.get_prob_type(), "kde")
+        self.assertEqual(predict_set.get_prob_type(), "kde")
+        self.assertEqual(observed_set.get_prob_type(), "kde")
+        self.assertTrue(np.all(np.isfinite(input_set.get_weights())))
 
     def test_rv(self):
         """
@@ -192,7 +242,5 @@ class Test_rejection_sampling(unittest.TestCase):
 
         disc1.set_output_observed_set(disc2.get_output_sample_set())
         calculateR.invert_rejection_sampling(disc1)
-
-
 
 
